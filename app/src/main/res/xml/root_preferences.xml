@@ -44,6 +44,14 @@
             app:summary="@string/pref_repeat_toggle_summary"
             app:title="@string/pref_repeat_toggle" />
 
+        <ListPreference
+            app:key="boostSpeed"
+            app:defaultValue="3"
+            app:entries="@array/boost_speed_entries"
+            app:entryValues="@array/boost_speed_values"
+            app:title="@string/pref_boost_speed"
+            app:useSimpleSummaryProvider="true" />
+
     </PreferenceCategory>
 
     <PreferenceCategory app:title="@string/pref_subtitle_header">
