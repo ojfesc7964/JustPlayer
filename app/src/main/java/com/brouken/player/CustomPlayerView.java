@@ -87,16 +87,6 @@ public class CustomPlayerView extends PlayerView implements GestureDetector.OnGe
         exoProgress = findViewById(R.id.exo_progress);
 
         mScaleDetector = new ScaleGestureDetector(context, this);
-
-        if (!Utils.isTvBox(getContext())) {
-            exoErrorMessage.setOnClickListener(v -> {
-                if (PlayerActivity.locked) {
-                    PlayerActivity.locked = false;
-                    Utils.showText(CustomPlayerView.this, "", MESSAGE_TIMEOUT_LONG);
-                    setIconLock(false);
-                }
-            });
-        }
     }
 
     public void clearIcon() {
@@ -126,6 +116,7 @@ public class CustomPlayerView extends PlayerView implements GestureDetector.OnGe
                 break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
+                stopSpeedBoost();
                 if (handleTouch) {
                     if (gestureOrientation == Orientation.HORIZONTAL) {
                         setCustomErrorMessage(null);
@@ -180,8 +171,10 @@ public class CustomPlayerView extends PlayerView implements GestureDetector.OnGe
 
     public boolean tap() {
         if (PlayerActivity.locked) {
-            Utils.showText(this, "", MESSAGE_TIMEOUT_LONG);
-            setIconLock(true);
+            final PlayerActivity activity = getPlayerActivity();
+            if (activity != null) {
+                activity.toggleLockButtons();
+            }
             return true;
         }
 
@@ -292,16 +285,17 @@ public class CustomPlayerView extends PlayerView implements GestureDetector.OnGe
 
     @Override
     public void onLongPress(MotionEvent motionEvent) {
-        if (PlayerActivity.locked || (getPlayer() != null && getPlayer().isPlaying())) {
-            PlayerActivity.locked = !PlayerActivity.locked;
-            isHandledLongPress = true;
-            Utils.showText(this, "", MESSAGE_TIMEOUT_LONG);
-            setIconLock(PlayerActivity.locked);
-
-            if (PlayerActivity.locked && PlayerActivity.controllerVisible) {
-                hideController();
-            }
+        if (PlayerActivity.locked) {
+            return;
         }
+
+        final PlayerActivity activity = getPlayerActivity();
+        if (activity == null) {
+            return;
+        }
+
+        isHandledLongPress = true;
+        activity.startSpeedBoost();
     }
 
     @Override
@@ -403,8 +397,19 @@ public class CustomPlayerView extends PlayerView implements GestureDetector.OnGe
         exoErrorMessage.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_brightness_auto_24dp, 0, 0, 0);
     }
 
-    public void setIconLock(boolean locked) {
-        exoErrorMessage.setCompoundDrawablesWithIntrinsicBounds(locked ? R.drawable.ic_lock_24dp : R.drawable.ic_lock_open_24dp, 0, 0, 0);
+    private PlayerActivity getPlayerActivity() {
+        final Context context = getContext();
+        if (context instanceof PlayerActivity) {
+            return (PlayerActivity) context;
+        }
+        return null;
+    }
+
+    private void stopSpeedBoost() {
+        final PlayerActivity activity = getPlayerActivity();
+        if (activity != null) {
+            activity.stopSpeedBoost();
+        }
     }
 
     public void setScale(final float scale) {
