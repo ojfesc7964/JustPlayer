@@ -39,6 +39,7 @@ import android.util.Base64;
 import android.util.DisplayMetrics;
 import android.util.Rational;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -166,6 +167,11 @@ public class PlayerActivity extends Activity {
     private ProgressBar loadingProgressBar;
     private PlayerControlView controlView;
     private CustomDefaultTimeBar timeBar;
+    private ImageButton lockButtonLeft;
+    private ImageButton lockButtonRight;
+    private boolean lockButtonsShown;
+    private boolean speedBoosted;
+    private float speedBeforeBoost = 1.f;
 
     private boolean restoreOrientationLock;
     private boolean restorePlayState;
@@ -589,6 +595,33 @@ public class PlayerActivity extends Activity {
         }
         playerView.setBrightnessControl(mBrightnessControl);
 
+        if (!isTvBox) {
+            final int lockButtonSize = Utils.dpToPx(40);
+            final int lockButtonMargin = Utils.dpToPx(8);
+            final int lockButtonPadding = Utils.dpToPx(8);
+
+            lockButtonLeft = new ImageButton(this);
+            lockButtonRight = new ImageButton(this);
+            for (ImageButton lockButton : new ImageButton[] {lockButtonLeft, lockButtonRight}) {
+                lockButton.setBackgroundResource(R.drawable.rounded_controls_background);
+                lockButton.setPadding(lockButtonPadding, lockButtonPadding, lockButtonPadding, lockButtonPadding);
+                lockButton.setVisibility(View.GONE);
+                lockButton.setOnClickListener(view -> toggleLock());
+            }
+
+            final FrameLayout.LayoutParams lockButtonLeftParams = new FrameLayout.LayoutParams(lockButtonSize, lockButtonSize);
+            lockButtonLeftParams.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+            lockButtonLeftParams.leftMargin = lockButtonMargin;
+            playerView.addView(lockButtonLeft, lockButtonLeftParams);
+
+            final FrameLayout.LayoutParams lockButtonRightParams = new FrameLayout.LayoutParams(lockButtonSize, lockButtonSize);
+            lockButtonRightParams.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+            lockButtonRightParams.rightMargin = lockButtonMargin;
+            playerView.addView(lockButtonRight, lockButtonRightParams);
+
+            playerView.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> updateLockButtonMargins());
+        }
+
         final LinearLayout exoBasicControls = playerView.findViewById(R.id.exo_basic_controls);
         final ImageButton exoSubtitle = exoBasicControls.findViewById(R.id.exo_subtitle);
         exoBasicControls.removeView(exoSubtitle);
@@ -642,6 +675,14 @@ public class PlayerActivity extends Activity {
             public void onVisibilityChanged(int visibility) {
                 controllerVisible = visibility == View.VISIBLE;
                 controllerVisibleFully = playerView.isControllerFullyVisible();
+
+                // Keep the screen locked until the user taps the unlock buttons
+                if (locked && controllerVisible) {
+                    playerView.hideController();
+                    return;
+                }
+
+                updateLockButtons();
 
                 if (PlayerActivity.restoreControllerTimeout) {
                     restoreControllerTimeout = false;
@@ -745,6 +786,7 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        stopSpeedBoost();
         savePlayer();
     }
 
@@ -1062,6 +1104,7 @@ public class PlayerActivity extends Activity {
                     playerView.showController();
             }
         }
+        updateLockButtons();
     }
 
     void resetApiAccess() {
@@ -1275,6 +1318,8 @@ public class PlayerActivity extends Activity {
         playerView.setControllerShowTimeoutMs(-1);
 
         locked = false;
+        lockButtonsShown = false;
+        speedBoosted = false;
 
         if (haveMedia) {
             if (isNetworkUri) {
@@ -1392,7 +1437,7 @@ public class PlayerActivity extends Activity {
                         getSelectedTrack(C.TRACK_TYPE_TEXT),
                         playerView.getResizeMode(),
                         playerView.getVideoSurfaceView().getScaleX(),
-                        player.getPlaybackParameters().speed);
+                        speedBoosted ? speedBeforeBoost : player.getPlaybackParameters().speed);
             }
         }
     }
@@ -1422,6 +1467,8 @@ public class PlayerActivity extends Activity {
             player.release();
             player = null;
         }
+        speedBoosted = false;
+        lockButtonsShown = false;
         titleView.setVisibility(View.GONE);
         updateButtons(false);
     }
@@ -1464,10 +1511,6 @@ public class PlayerActivity extends Activity {
                 } else {
                     playerView.setControllerShowTimeoutMs(-1);
                 }
-            }
-
-            if (!isPlaying) {
-                PlayerActivity.locked = false;
             }
         }
 
@@ -2246,6 +2289,113 @@ public class PlayerActivity extends Activity {
         } else {
             Utils.setButtonEnabled(this, exoSettings, enable);
         }
+        updateLockButtons();
+    }
+
+    private void toggleLock() {
+        if (!haveMedia || player == null) {
+            return;
+        }
+
+        locked = !locked;
+        lockButtonsShown = false;
+
+        if (locked && controllerVisible) {
+            playerView.hideController();
+        }
+
+        updateLockButtons();
+    }
+
+    void toggleLockButtons() {
+        if (!locked) {
+            return;
+        }
+
+        lockButtonsShown = !lockButtonsShown;
+        updateLockButtons();
+    }
+
+    private void updateLockButtons() {
+        if (lockButtonLeft == null || lockButtonRight == null) {
+            return;
+        }
+
+        final boolean visible = haveMedia && player != null && !isInPip()
+                && (locked ? lockButtonsShown : controllerVisible);
+        final int visibility = visible ? View.VISIBLE : View.GONE;
+        lockButtonLeft.setVisibility(visibility);
+        lockButtonRight.setVisibility(visibility);
+
+        final int icon;
+        final int description;
+        if (locked) {
+            icon = R.drawable.ic_lock_open_24dp;
+            description = R.string.button_unlock;
+        } else {
+            icon = R.drawable.ic_lock_24dp;
+            description = R.string.button_lock;
+        }
+        lockButtonLeft.setImageResource(icon);
+        lockButtonRight.setImageResource(icon);
+        lockButtonLeft.setContentDescription(getString(description));
+        lockButtonRight.setContentDescription(getString(description));
+    }
+
+    private void updateLockButtonMargins() {
+        if (lockButtonLeft == null || lockButtonRight == null) {
+            return;
+        }
+
+        int insetLeft = 0;
+        int insetRight = 0;
+        final WindowInsets windowInsets = playerView.getRootWindowInsets();
+        if (windowInsets != null) {
+            insetLeft = windowInsets.getSystemWindowInsetLeft();
+            insetRight = windowInsets.getSystemWindowInsetRight();
+            if (Build.VERSION.SDK_INT >= 28 && windowInsets.getDisplayCutout() != null) {
+                insetLeft = Math.max(insetLeft, windowInsets.getDisplayCutout().getSafeInsetLeft());
+                insetRight = Math.max(insetRight, windowInsets.getDisplayCutout().getSafeInsetRight());
+            }
+        }
+
+        final int margin = Utils.dpToPx(8);
+        final FrameLayout.LayoutParams leftParams = (FrameLayout.LayoutParams) lockButtonLeft.getLayoutParams();
+        if (leftParams.leftMargin != margin + insetLeft) {
+            leftParams.leftMargin = margin + insetLeft;
+            lockButtonLeft.setLayoutParams(leftParams);
+        }
+        final FrameLayout.LayoutParams rightParams = (FrameLayout.LayoutParams) lockButtonRight.getLayoutParams();
+        if (rightParams.rightMargin != margin + insetRight) {
+            rightParams.rightMargin = margin + insetRight;
+            lockButtonRight.setLayoutParams(rightParams);
+        }
+    }
+
+    void startSpeedBoost() {
+        if (locked || speedBoosted || player == null || !player.isPlaying()) {
+            return;
+        }
+
+        speedBeforeBoost = player.getPlaybackParameters().speed;
+        speedBoosted = true;
+        player.setPlaybackSpeed(mPrefs.boostSpeed);
+
+        playerView.removeCallbacks(playerView.textClearRunnable);
+        playerView.clearIcon();
+        playerView.setCustomErrorMessage(mPrefs.boostSpeed + "×");
+    }
+
+    void stopSpeedBoost() {
+        if (!speedBoosted) {
+            return;
+        }
+
+        speedBoosted = false;
+        if (player != null) {
+            player.setPlaybackSpeed(speedBeforeBoost);
+        }
+        playerView.postDelayed(playerView.textClearRunnable, CustomPlayerView.MESSAGE_TIMEOUT_TOUCH);
     }
 
     private void scaleStart() {
