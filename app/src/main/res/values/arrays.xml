@@ -25,4 +25,16 @@
     <item>2</item>
     <item>0</item>
   </string-array>
+
+  <string-array name="boost_speed_entries" translatable="false">
+    <item>2×</item>
+    <item>3×</item>
+    <item>5×</item>
+  </string-array>
+
+  <string-array name="boost_speed_values" translatable="false">
+    <item>2</item>
+    <item>3</item>
+    <item>5</item>
+  </string-array>
 </resources>
