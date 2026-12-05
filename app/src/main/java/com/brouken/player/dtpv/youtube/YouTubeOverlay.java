@@ -19,13 +19,11 @@ import androidx.constraintlayout.widget.ConstraintSet;
 import androidx.core.content.ContextCompat;
 import androidx.core.widget.TextViewCompat;
 import androidx.media3.exoplayer.ExoPlayer;
-import androidx.media3.exoplayer.SeekParameters;
 
 import com.brouken.player.PlayerActivity;
 import com.brouken.player.R;
 import com.brouken.player.dtpv.DoubleTapPlayerView;
 import com.brouken.player.dtpv.PlayerDoubleTapListener;
-import com.brouken.player.dtpv.SeekListener;
 import com.brouken.player.dtpv.youtube.views.CircleClipTapView;
 import com.brouken.player.dtpv.youtube.views.SecondsView;
 
@@ -180,16 +178,6 @@ public final class YouTubeOverlay extends ConstraintLayout implements PlayerDoub
         /*
         Properties
      */
-
-    private SeekListener seekListener;
-
-    /**
-     * Optional: Sets a listener to observe whether double tap reached the start / end of the video
-     */
-    public YouTubeOverlay seekListener(SeekListener listener) {
-        seekListener = listener;
-        return this;
-    }
 
     private PerformListener performListener;
 
@@ -368,151 +356,21 @@ public final class YouTubeOverlay extends ConstraintLayout implements PlayerDoub
     @Override
     public void onDoubleTapStarted(float posX, float posY) {
 
-        if (PlayerActivity.locked)
+        if (PlayerActivity.locked || player == null)
             return;
 
-        if (player != null && player.getCurrentPosition() >= 0L && playerView != null && playerView.getWidth() > 0) {
-            if (posX >= playerView.getWidth() * 0.35 && posX <= playerView.getWidth() * 0.65) {
-                if (player.isPlaying()) {
-                    player.pause();
-                } else {
-                    player.play();
-                    if (playerView.isControllerFullyVisible())
-                        playerView.hideController();
-                }
-                return;
-            }
+        if (player.isPlaying()) {
+            player.pause();
+        } else {
+            player.play();
+            if (playerView != null && playerView.isControllerFullyVisible())
+                playerView.hideController();
         }
-
-        //super.onDoubleTapStarted(posX, posY);
     }
 
     @Override
     public void onDoubleTapProgressUp(float posX, float posY) {
-
-        if (PlayerActivity.locked)
-            return;
-
-        // Check first whether forwarding/rewinding is "valid"
-        if (player == null || player.getMediaItemCount() < 1 || player.getCurrentPosition() < 0 || playerView == null || playerView.getWidth() < 0)
-            return;
-
-        long current = player.getCurrentPosition();
-        // Rewind and start of the video (+ 0.5 sec tolerance)
-        if (posX < playerView.getWidth() * 0.35 && current <= 500)
-            return;
-
-        // Forward and end of the video (- 0.5 sec tolerance)
-        if (posX > playerView.getWidth() * 0.65 && current >= (player.getDuration() - 500))
-            return;
-
-        // YouTube behavior: show overlay on MOTION_UP
-        // But check whether the first double tap is in invalid area
-        if (getVisibility() != View.VISIBLE) {
-            if (posX < playerView.getWidth() * 0.35 || posX > playerView.getWidth() * 0.65) {
-                if (performListener != null)
-                    performListener.onAnimationStart();
-                SecondsView secondsView = findViewById(R.id.seconds_view);
-                secondsView.setVisibility(View.VISIBLE);
-                secondsView.start();
-            } else
-                return;
-        }
-
-        if (posX < playerView.getWidth() * 0.35) {
-
-            // First time tap or switched
-            SecondsView secondsView = findViewById(R.id.seconds_view);
-            if (secondsView.isForward()) {
-                changeConstraints(false);
-                secondsView.setForward(false);
-                secondsView.setSeconds(0);
-            }
-
-            // Cancel ripple and start new without triggering overlay disappearance
-            // (resetting instead of ending)
-            ((CircleClipTapView)findViewById(R.id.circle_clip_tap_view)).resetAnimation(new Runnable() {
-                @Override
-                public void run() {
-                    ((CircleClipTapView)findViewById(R.id.circle_clip_tap_view)).updatePosition(posX, posY);
-                }
-            });
-            rewinding();
-        } else if (posX > playerView.getWidth() * 0.65) {
-
-            // First time tap or switched
-            SecondsView secondsView = findViewById(R.id.seconds_view);
-            if (!secondsView.isForward()) {
-                changeConstraints(true);
-                secondsView.setForward(true);
-                secondsView.setSeconds(0);
-            }
-
-            // Cancel ripple and start new without triggering overlay disappearance
-            // (resetting instead of ending)
-            ((CircleClipTapView)findViewById(R.id.circle_clip_tap_view)).resetAnimation(new Runnable() {
-                @Override
-                public void run() {
-                    ((CircleClipTapView)findViewById(R.id.circle_clip_tap_view)).updatePosition(posX, posY);
-                }
-            });
-            forwarding();
-        } else {
-            // Middle area tapped: do nothing
-            //
-            // playerView?.cancelInDoubleTapMode()
-            // circle_clip_tap_view.endAnimation()
-            // triangle_seconds_view.stop()
-        }
-    }
-
-    /**
-     * Seeks the video to desired position.
-     * Calls interface functions when start reached ([SeekListener.onVideoStartReached])
-     * or when end reached ([SeekListener.onVideoEndReached])
-     *
-     * @param newPosition desired position
-     */
-    private void seekToPosition(long newPosition) {
-        if (player == null || playerView == null)
-            return;
-
-        player.setSeekParameters(SeekParameters.EXACT);
-
-        // Start of the video reached
-        if (newPosition <= 0) {
-            player.seekTo(0);
-
-            if (seekListener != null)
-                seekListener.onVideoStartReached();
-            return;
-        }
-
-        // End of the video reached
-        long total = player.getDuration();
-        if (newPosition >= total) {
-            player.seekTo(total);
-
-            if (seekListener != null)
-                seekListener.onVideoEndReached();
-            return;
-        }
-
-        // Otherwise
-        playerView.keepInDoubleTapMode();
-        player.seekTo(newPosition);
-    }
-
-    private void forwarding() {
-        SecondsView secondsView = findViewById(R.id.seconds_view);
-        secondsView.setSeconds(secondsView.getSeconds() + seekSeconds);
-        seekToPosition(player != null ? player.getCurrentPosition() + (long)(this.seekSeconds * 1000) : null);
-    }
-
-    private void rewinding() {
-        SecondsView secondsView = findViewById(R.id.seconds_view);
-        secondsView.setSeconds(secondsView.getSeconds() + seekSeconds);
-        seekToPosition(player != null ? player.getCurrentPosition() - (long)(this.seekSeconds * 1000) : null);
+        // Double tap toggles playback in onDoubleTapStarted, so the second tap does not seek.
     }
 
     private void changeConstraints(boolean forward) {
